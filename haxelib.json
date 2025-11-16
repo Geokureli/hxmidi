@@ -1,0 +1,11 @@
+{
+	"name": "hxmidi",
+	"url" : "https://github.com/GeoKureli/hxmidi",
+	"license": "MIT",
+	"tags": ["MIDI", "sound"],
+	"description": "Midi file parser",
+	"version": "0.0.0",
+	"releasenote": "Initial setup",
+	"contributors": ["GeoKureli"],
+	"classPath": "lib"
+}
