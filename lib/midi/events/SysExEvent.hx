@@ -1,8 +1,8 @@
 package midi.events;
 
+import haxe.io.Bytes;
 import midi.data.Byte;
 import midi.data.ManufacturerID;
-import openfl.utils.ByteArray;
 
 // TODO: figure out the data
 enum SysExEvent
@@ -23,8 +23,8 @@ enum SysExEvent
 
 enum SysExStartEvent
 {
-	Manufacturer(id:ManufacturerID, data:ByteArray);
-	Universal(realTime:Bool, channel:SysExStartEventChannel, data:ByteArray);
+	Manufacturer(id:ManufacturerID, data:Bytes);
+	Universal(realTime:Bool, channel:SysExStartEventChannel, data:Bytes);
 }
 
 enum SysExStartEventChannel

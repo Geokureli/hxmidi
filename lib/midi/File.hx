@@ -1,7 +1,8 @@
 package midi;
 
-import flash.utils.ByteArray;
+import haxe.io.Bytes;
 import midi.data.FileFormat;
+import midi.utils.Decoder;
 
 class File
 {
@@ -21,8 +22,8 @@ class File
 		return 'File{ format: $format | division: $division | tracks:\n\t[${tracks.join("\n\t")}] }';
 	}
 	
-	static public function fromBytes(data:ByteArray):File
+	inline static public function fromBytes(bytes:Bytes):File
 	{
-		throw "fromBytes not implemeted";
+		return Decoder.decodeFile(bytes);
 	}
 }

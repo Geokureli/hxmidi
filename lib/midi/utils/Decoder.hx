@@ -1,9 +1,10 @@
 package midi.utils;
 
-import flash.utils.ByteArray;
+import haxe.io.Bytes;
 import midi.File;
 import midi.Track;
 import midi.data.Byte;
+import midi.data.ByteReader;
 import midi.data.ControllerID;
 import midi.data.FileFormat;
 import midi.data.Key;
@@ -24,9 +25,9 @@ class Decoder
 	public static var MIDI_FILE_HEADER_SIZE:UInt = 0x00000006;
 	public static var MIDI_TRACK_HEADER_TAG:UInt = 0x4D54726B; // MTrk
 	
-	static public function decodeFile(data:ByteArray):File
+	static public function decodeFile(bytes:Bytes):File
 	{
-		data.endian = flash.utils.Endian.BIG_ENDIAN;
+		final data = new ByteReader(bytes);
 		final head = data.readInt();
 		if (head != cast(MIDI_FILE_HEADER_TAG))
 			throw 'Invalid MIDI header tag: expected 0x4D546864 (MThd) got $head';
@@ -34,9 +35,9 @@ class Decoder
 		if (data.readInt() != cast(MIDI_FILE_HEADER_SIZE))
 			throw "Invalid MIDI header size: expected 0x00000006";
 		
-		final format = new FileFormat(data.readShort());
-		final numTracks:UInt = data.readShort();
-		final timeDivision:UInt = data.readShort();
+		final format = new FileFormat(data.readUInt16());
+		final numTracks:UInt = data.readUInt16();
+		final timeDivision:UInt = data.readUInt16();
 		
 		final tracks:Array<Track> = new Array<Track>();
 		
@@ -53,9 +54,7 @@ class Decoder
 			}
 			
 			final trackSize = data.readInt();
-			final trackData = new TrackBytes();
-			data.readBytes(trackData, 0, trackSize);
-			final track = decodeTrack(trackData);
+			final track = decodeTrack(data.readBytes(trackSize));
 			tracks.push(track);
 		}
 		
@@ -85,111 +84,42 @@ class Decoder
 	}
 }
 
-@:forward(position, length)
-private abstract TrackBytes(ByteArray) to ByteArray
+@:forward
+abstract TrackBytes(ByteReader) from ByteReader
 {
-	inline public function new()
+	inline public function new(bytes)
 	{
-		this = new ByteArray();
+		this = new ByteReader(bytes);
 	}
 	
-	inline public function read():Byte
+	@:arrayAccess inline public function get(position:UInt):Byte
 	{
-		// return this.readByte();
-		return this.readUnsignedByte();
-	}
-	
-	inline public function readUnsigned():Byte
-	{
-		return this.readUnsignedByte();
-	}
-	
-	inline public function readInt16():Int
-	{
-		final a = read();
-		final b = read();
-		return (a << 8) | b;
-	}
-	
-	inline public function readUInt16():UInt
-	{
-		final a = readUnsigned();
-		final b = readUnsigned();
-		final c = readUnsigned();
-		return (a << 16) | (b << 8) | c;
-	}
-	
-	inline public function readInt24():Int
-	{
-		final a = read();
-		final b = read();
-		final c = read();
-		return (a << 16) | (b << 8) | c;
-	}
-	
-	inline public function readUInt24():UInt
-	{
-		final a = readUnsigned();
-		final b = readUnsigned();
-		final c = readUnsigned();
-		return (a << 16) | (b << 8) | c;
-	}
-	
-	overload public inline extern function readBytes(len = 0)
-	{
-		return readBytes(0, len);
-	}
-	
-	overload public inline extern function readBytes(offset, len)
-	{
-		final bytes = new ByteArray();
-		this.readBytes(bytes, offset, len);
-		return bytes;
+		return this.get(position);
 	}
 	
 	inline public function readPitch():Pitch
 	{
-		return new Pitch(readUnsigned());
+		return new Pitch(this.read());
 	}
 	
 	inline public function readController():ControllerID
 	{
-		return new ControllerID(readUnsigned());
+		return new ControllerID(this.read());
 	}
 	
 	inline public function readTempo():Tempo
 	{
-		return new Tempo(readUInt24());
+		return new Tempo(this.readUInt24());
 	}
 	
 	inline public function readKey():Key
 	{
-		return new Key(read(), read());
-	}
-	
-	public function readUtf(bytesLength:Int)
-	{
-		return this.readUTFBytes(bytesLength);
-	}
-	
-	public function readVariableLengthUInt():UInt {
-		
-		var value = 0;
-		while(this.bytesAvailable > 0) {
-			
-			final byte = read();
-			value = (value << 7) | (byte & 0x7F);
-			
-			if (byte & 0x80 == 0)
-				break;
-		}
-		
-		return value;
+		return new Key(this.read(), this.read());
 	}
 	
 	public function readEventData(inFile:Bool = false, ?previousStatusByte:UInt):EventData
 	{
-		var byte = read();
+		var byte = this.read();
 		
 		// for midi running status: see http://everything2.com/user/arfarf/writeups/MIDI+running+status
 		if (inFile && VoiceEventByte.isValid(byte) == false)
@@ -207,13 +137,13 @@ private abstract TrackBytes(ByteArray) to ByteArray
 		final type = new VoiceEventByte(byte);
 		return switch type
 		{
-			case NOTE_OFF        : Voice(NoteOff        (byte.lsb, readPitch(), readUnsigned()));
-			case NOTE_ON         : Voice(NoteOn         (byte.lsb, readPitch(), readUnsigned()));
-			case KEY_PRESSURE    : Voice(KeyPressure    (byte.lsb, readPitch(), readUnsigned()));
-			case CONTROL_CHANGE  : Voice(ControlChange  (byte.lsb, readController(), readUnsigned()));
-			case PITCH_BEND      : Voice(PitchBend      (byte.lsb, readInt16()));
-			case PROGRAM_CHANGE  : Voice(ProgramChange  (byte.lsb, readUnsigned()));
-			case CHANNEL_PRESSURE: Voice(ChannelPressure(byte.lsb, readUnsigned()));
+			case NOTE_OFF        : Voice(NoteOff        (byte.lsb, readPitch(), this.read()));
+			case NOTE_ON         : Voice(NoteOn         (byte.lsb, readPitch(), this.read()));
+			case KEY_PRESSURE    : Voice(KeyPressure    (byte.lsb, readPitch(), this.read()));
+			case CONTROL_CHANGE  : Voice(ControlChange  (byte.lsb, readController(), this.read()));
+			case PITCH_BEND      : Voice(PitchBend      (byte.lsb, this.readInt16()));
+			case PROGRAM_CHANGE  : Voice(ProgramChange  (byte.lsb, this.read()));
+			case CHANNEL_PRESSURE: Voice(ChannelPressure(byte.lsb, this.read()));
 			case SYSTEM          : readMidiSystemEvent(new SysExEventBytes(byte.lsb), inFile);
 		}
 	}
@@ -224,8 +154,8 @@ private abstract TrackBytes(ByteArray) to ByteArray
 		{
 			case SYS_EX_START  : SysEx(readSysExStartEvent());
 			case MIDI_TIME_CODE: SysEx(MidiTimeCode);
-			case SONG_POSITION : SysEx(SongPosition(read(), read()));
-			case SONG_SELECT   : SysEx(SongSelect(read()));
+			case SONG_POSITION : SysEx(SongPosition(this.read(), this.read()));
+			case SONG_SELECT   : SysEx(SongSelect(this.read()));
 			case TUNE_REQUEST  : SysEx(TuneRequest);
 			case SYS_EX_END    : SysEx(SysExEnd);
 			case TIMING_CLOCK  : SysEx(TimingClock);
@@ -240,25 +170,25 @@ private abstract TrackBytes(ByteArray) to ByteArray
 	
 	function readSysExStartEvent():SysExEvent
 	{
-		final len:UInt = readVariableLengthUInt();
+		final len:UInt = this.readVariableLengthUInt();
 		
 		// read all but the last 0xF7 into the data bytes for this SysEx
 		// final bytes = readBytes(len - 1);
-		final result = switch read()
+		final result = switch this.read()
 		{
 			case byte if (0x7E == byte || 0x7F == byte):
-				final channel = switch read()
+				final channel = switch this.read()
 				{
 					case 0x7F: All;
 					case channel: Id(channel);
 				}
-				Universal(0x7F == byte, channel, readBytes(len - 3));
+				Universal(0x7F == byte, channel, this.readBytes(len - 3).bytes);
 			case byte:
-				Manufacturer(new ManufacturerID(byte), readBytes(len - 2));
+				Manufacturer(new ManufacturerID(byte), this.readBytes(len - 2).bytes);
 		}
 		
 		// gobble the trailing 0xF7
-		final trailing = readUnsigned();
+		final trailing = this.read();
 		if (trailing != 0xF7)
 			throw 'SysEx messages must be terminated by 0xF7, found: 0x$trailing';
 		
@@ -268,32 +198,27 @@ private abstract TrackBytes(ByteArray) to ByteArray
 	function readMetaEvent():MetaEvent
 	{
 		// Every event has a length byte, even END_OF_TRACK
-		return switch [new MetaEventByte(read()), readVariableLengthUInt()]
+		return switch [new MetaEventByte(this.read()), this.readVariableLengthUInt()]
 		{
-			case [SEQUENCE_NUM      , 2  ]: SequenceNumber   (readInt16());
-			case [TEXT              , len]: Text             (readUtf(len));
-			case [COPYRIGHT         , len]: Copyright        (readUtf(len));
-			case [TRACK_NAME        , len]: TrackName        (readUtf(len));
-			case [INSTRUMENT_NAME   , len]: InstrumentName   (readUtf(len));
-			case [LYRIC             , len]: Lyric            (readUtf(len));
-			case [MARKER            , len]: Marker           (readUtf(len));
-			case [CUE_POINT         , len]: CuePoint         (readUtf(len));
-			case [CHANNEL_PREFIX    , 1  ]: ChannelPrefix    (readUnsigned());
-			case [MIDI_PORT         , 1  ]: MidiPort         (readUnsigned());
+			case [SEQUENCE_NUM      , 2  ]: SequenceNumber   (this.readInt16());
+			case [TEXT              , len]: Text             (this.readUtf(len));
+			case [COPYRIGHT         , len]: Copyright        (this.readUtf(len));
+			case [TRACK_NAME        , len]: TrackName        (this.readUtf(len));
+			case [INSTRUMENT_NAME   , len]: InstrumentName   (this.readUtf(len));
+			case [LYRIC             , len]: Lyric            (this.readUtf(len));
+			case [MARKER            , len]: Marker           (this.readUtf(len));
+			case [CUE_POINT         , len]: CuePoint         (this.readUtf(len));
+			case [CHANNEL_PREFIX    , 1  ]: ChannelPrefix    (this.read());
+			case [MIDI_PORT         , 1  ]: MidiPort         (this.read());
 			case [END_OF_TRACK      , 0  ]: EndOfTrack       ;
 			case [SET_TEMPO         , 3  ]: SetTempo         (readTempo());
-			case [SMPTE_OFFSET      , 5  ]: SmpteOffset      (readUnsigned(), readUnsigned(), readUnsigned(), readUnsigned(), readUnsigned());
+			case [SMPTE_OFFSET      , 5  ]: SmpteOffset      (this.read(), this.read(), this.read(), this.read(), this.read());
 			case [KEY_SIGNATURE     , 2  ]: KeySignature     (readKey());
-			case [TIME_SIGNATURE    , 4  ]: TimeSignature    (readUnsigned(), 1 << readUnsigned(), readUnsigned(), readUnsigned());
-			case [SEQUENCER_SPECIFIC, 2  ]: SequencerSpecific(read(), read());
-			case [SEQUENCER_SPECIFIC, 4  ]: SequencerSpecific(readInt24(), read());
+			case [TIME_SIGNATURE    , 4  ]: TimeSignature    (this.read(), 1 << this.read(), this.read(), this.read());
+			case [SEQUENCER_SPECIFIC, 2  ]: SequencerSpecific(this.read(), this.read());
+			case [SEQUENCER_SPECIFIC, 4  ]: SequencerSpecific(this.readInt24(), this.read());
 			case [type, length]:
 				throw 'Unexpected $type length: $length';
 		}
-	}
-	
-	@:arrayAccess @:noCompletion private inline function get(index:Int):Int
-	{
-		return this[index];
 	}
 }

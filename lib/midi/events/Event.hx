@@ -1,6 +1,7 @@
 package midi.events;
 
-import openfl.utils.ByteArray;
+import haxe.io.Bytes;
+import midi.data.Byte;
 
 enum EventData
 {
@@ -39,33 +40,17 @@ class Event
 				'Voice.ChannelPressure[${channel + 1}]($pressure)';
 			case Voice(PitchBend(channel, value)):
 				'Voice.PitchBend[${channel + 1}]($value)';
-			
-			case SysEx(SysExStart(event)):
-				
-				function outputBytes(bytes:ByteArray)
-				{
-					var output = "";
-					while (bytes.bytesAvailable > 0)
-					{
-						output += StringTools.hex(bytes.readUnsignedByte());
-					}
-					return output.length > 0 ? '0x$output' : "";
-				}
-				
-				final eventString = switch event
-				{
-					case Universal(false, All, bytes):
-						'Universal.NonRealTime[All](${outputBytes(bytes)})';
-					case Universal(true, All, bytes):
-						'Universal.RealTime[All](${outputBytes(bytes)})';
-					case Universal(false, Id(id), bytes):
-						'Universal.NonRealTime[$id](${outputBytes(bytes)})';
-					case Universal(true, Id(id), bytes):
-						'Universal.RealTime[$id](${outputBytes(bytes)})';
-					case Manufacturer(id, bytes):
-						'Manufacturer($id)';
-				}
-				'SysEx.SysExStart($eventString)';
+		
+			case SysEx(SysExStart(Universal(false, All, bytes))):
+				'SysEx.SysExStart(Universal.NonRealTime[All](0x${bytes.toHex()}))';
+			case SysEx(SysExStart(Universal(true, All, bytes))):
+				'SysEx.SysExStart(Universal.RealTime[All](0x${bytes.toHex()}))';
+			case SysEx(SysExStart(Universal(false, Id(id), bytes))):
+				'SysEx.SysExStart(Universal.NonRealTime[${id + 1}](0x${bytes.toHex()}))';
+			case SysEx(SysExStart(Universal(true, Id(id), bytes))):
+				'SysEx.SysExStart(Universal.RealTime[${id + 1}](0x${bytes.toHex()}))';
+			case SysEx(SysExStart(Manufacturer(id, bytes))):
+				'SysEx.SysExStart(Manufacturer($id, 0x${bytes.toHex()}))';
 			case SysEx(MidiTimeCode):
 				'SysEx.MidiTimeCode';
 			case SysEx(SongPosition(data1, data2)):
