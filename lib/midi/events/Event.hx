@@ -1,13 +1,17 @@
 package midi.events;
 
+import haxe.Exception;
 import haxe.io.Bytes;
 import midi.data.Byte;
+
+using StringTools;
 
 enum EventData
 {
 	Voice(event:VoiceEvent);
 	SysEx(event:SysExEvent);
 	Meta(event:MetaEvent);
+	Error(e:Exception);
 }
 
 @:structInit
@@ -51,10 +55,10 @@ class Event
 				'SysEx.SysExStart(Universal.RealTime[${id + 1}](0x${bytes.toHex()}))';
 			case SysEx(SysExStart(Manufacturer(id, bytes))):
 				'SysEx.SysExStart(Manufacturer($id, 0x${bytes.toHex()}))';
-			case SysEx(MidiTimeCode):
-				'SysEx.MidiTimeCode';
-			case SysEx(SongPosition(data1, data2)):
-				'SysEx.SongPosition($data1, $data2)';
+			case SysEx(MidiTimeCode(data)):
+				'SysEx.MidiTimeCode(${data.hex})';
+			case SysEx(SongPosition(data)):
+				'SysEx.SongPosition(${data.hex()})';
 			case SysEx(SongSelect(data)):
 				'SysEx.SongSelect($data)';
 			case SysEx(TuneRequest):
@@ -106,6 +110,9 @@ class Event
 				'Meta.KeySignature($key)';
 			case Meta(SequencerSpecific(id, data)):
 				'Meta.SequencerSpecific($id, $data)';
+			
+			case Error(e):
+				'Error(${e.message})';
 		}
 	}
 }

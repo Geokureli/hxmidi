@@ -1,6 +1,7 @@
 package midi.data;
 
 import haxe.io.Bytes;
+import midi.errors.EofError;
 
 @:forward
 abstract ByteReader(ByteReaderBase) from ByteReaderBase
@@ -29,7 +30,7 @@ abstract ByteReader(ByteReaderBase) from ByteReaderBase
 	inline function assertHas(position:UInt, len:UInt)
 	{
 		if (position + len > bytes.length)
-			throw 'Unexpected end of file, requested byte range: $position-${position + len} exceeded total: ${bytes.length}';
+			throw new EofError(position, position + len, bytes.length);
 	}
 	
 	@:arrayAccess inline public function get(position:UInt):Byte
@@ -41,6 +42,28 @@ abstract ByteReader(ByteReaderBase) from ByteReaderBase
 	inline public function read():Byte
 	{
 		return get(position++);
+	}
+	
+	inline public function readInt7():Int
+	{
+		return readUInt7();
+	}
+	
+	inline public function readUInt7():Int
+	{
+		assertHas(position, 1);
+		return read() & 0x7F;
+	}
+	
+	inline public function readInt14():Int
+	{
+		return readUInt14();
+	}
+	
+	inline public function readUInt14():Int
+	{
+		assertHas(position, 2);
+		return (readUInt7() << 7) | readUInt7();
 	}
 	
 	inline public function readInt16():Int
@@ -105,7 +128,17 @@ abstract ByteReader(ByteReaderBase) from ByteReaderBase
 				return result;
 		}
 		
-		throw 'Unexpected end of file, requested byte range: $oldPos-$position exceeded total: ${bytes.length}';
+		throw new EofError(oldPos, position, bytes.length);
+	}
+	
+	inline public function toHex()
+	{
+		return bytes.toHex();
+	}
+	
+	inline public function toString()
+	{
+		return toHex();
 	}
 	
 	#if openfl

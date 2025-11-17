@@ -1,5 +1,7 @@
 package midi.data;
 
+import midi.errors.InvalidByteError;
+
 enum abstract MetaEventByte(Byte)
 {
 	var SEQUENCE_NUM       = 0x00;
@@ -26,6 +28,34 @@ enum abstract MetaEventByte(Byte)
 	public function new (byte:Byte)
 	{
 		this = byte;
+		validate();
+	}
+	
+	public function validate()
+	{
+		switch abstract
+		{
+			case SEQUENCE_NUM
+				| TEXT
+				| COPYRIGHT
+				| TRACK_NAME
+				| INSTRUMENT_NAME
+				| LYRIC
+				| MARKER
+				| CUE_POINT
+				| PROGRAM_NAME
+				| DEVICE_NAME
+				| CHANNEL_PREFIX
+				| MIDI_PORT
+				| END_OF_TRACK
+				| SET_TEMPO
+				| SMPTE_OFFSET
+				| KEY_SIGNATURE
+				| TIME_SIGNATURE
+				| SEQUENCER_SPECIFIC:
+			default:
+				throw new MetaEventByteError(this);
+		}
 	}
 	
 	public function toString ()
@@ -51,5 +81,13 @@ enum abstract MetaEventByte(Byte)
 			case TIME_SIGNATURE    : "TIME_SIGNATURE";
 			case SEQUENCER_SPECIFIC: "SEQUENCER_SPECIFIC";
 		}
+	}
+}
+
+class MetaEventByteError extends midi.errors.InvalidByteError
+{
+	public function new (byte, ?runningStatus)
+	{
+		super(byte, "MetaEventByte", runningStatus);
 	}
 }

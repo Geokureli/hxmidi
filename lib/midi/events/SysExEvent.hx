@@ -8,9 +8,9 @@ import midi.data.ManufacturerID;
 enum SysExEvent
 {
 	SysExStart(event:SysExStartEvent);
-	MidiTimeCode;
-	SongPosition(data1:Byte, data2:Byte);
-	SongSelect(data:Byte);
+	MidiTimeCode(data:Byte); // TODO: figure out args. Apparently this event is invalid in many players
+	SongPosition(data:UInt);// TODO: figure out args
+	SongSelect(data:Byte);// TODO: figure out args
 	TuneRequest;
 	SysExEnd;
 	TimingClock;

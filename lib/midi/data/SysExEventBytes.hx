@@ -1,6 +1,6 @@
 package midi.data;
 
-enum abstract SysExEventBytes(Byte) {
+enum abstract SysExEventByte(Byte) {
 	
 	var SYS_EX_START   = 0x0;
 	var MIDI_TIME_CODE = 0x1;
@@ -60,5 +60,13 @@ enum abstract SysExEventBytes(Byte) {
 			case ACTIVE_SENSING: "ACTIVE_SENSING";
 			case SYSTEM_RESET  : "SYSTEM_RESET";
 		}
+	}
+}
+
+class SysExEventByteError extends midi.errors.InvalidByteError
+{
+	public function new (byte, ?runningStatus)
+	{
+		super(byte, "SysExEventByte", runningStatus);
 	}
 }

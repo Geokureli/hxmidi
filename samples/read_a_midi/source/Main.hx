@@ -18,7 +18,9 @@ class Main extends openfl.display.Sprite
 
 class PlayState extends flixel.FlxState
 {
-    var file:midi.File;
+    var assets:Array<String> = [];
+    var file:Null<midi.File> = null;
+    var currentFile:Int = 0;
     var currentTrack:Int = 0;
     var currentEvent:Int = 0;
     final text = new FlxBitmapText();
@@ -36,16 +38,50 @@ class PlayState extends flixel.FlxState
     {
         super.create();
         
-        // final filename = "notes";
-        final filename = "come-together";
-        file = Decoder.decodeFile(FlxG.assets.getBytes('assets/$filename.mid'));
+        for (asset in FlxG.assets.list(BINARY))
+        {
+            if (StringTools.startsWith(asset, "assets/tests/"))
+                assets.push(asset);
+        }
+        
+        if (assets.length == 0)
+            throw "Could now find test midi files";
+        
+        assets.sort(Reflect.compare);
+        
         text.fieldWidth = FlxG.width;
         text.numSpacesInTab = 4;
+        text.wrap = WORD(NEVER);
+        text.autoSize = false;
         add(text);
         
-        trace('div: ${file.division}');
+        final target = "assets/tests/test-empty-file.mid";
+        currentFile = assets.indexOf(target);
+        if (assets.length <= currentFile)
+            throw 'Could not find $target';
         
-        onEventSelect();
+        onFileSelect();
+        
+        // final filename = "come-together";
+        // final filepath = 'assets/$filename.mid';
+    }
+    
+    public function onFileSelect()
+    {
+        try
+        {
+            final filepath = assets[currentFile];
+            file = Decoder.decodeFile(FlxG.assets.getBytes(filepath));
+            
+            onEventSelect();
+        }
+        catch(e)
+        {
+            file = null;
+            text.text
+                = 'File: ${currentFile + 1}/${assets.length} ${assets[currentFile]}'
+                + '\nError decoding: ${e.message}';
+        }
     }
     
     function onEventSelect()
@@ -54,16 +90,23 @@ class PlayState extends flixel.FlxState
         final events = tracks[currentTrack].events;
         final event = events[currentEvent];
         final eventStack = '$event'
-            .split(":").join(":\n")
-            // .split("(").join("\n(\n")
-            // .split(")").join("\n)")
+            .split("Event[").join("")
+            .split("ticks]:").join("ticks\n")
+            .split("(").join("\n(\n")
+            .split(")").join("\n)")
+            .split("\n(\n)").join("()")
             // .split("{ ").join("\n{\n")
             // .split(" }").join("\n}")
             .split("\n");
         
+        final numErrors = Lambda.fold(tracks, (t, sum)->return sum + Lambda.count(t.events, (e)->e.data.match(Error(_))), 0);
+        final numTrackErrors = Lambda.count(events, (e)->e.data.match(Error(_)));
+        
         text.text
-            = 'Track: ${currentTrack + 1}/${tracks.length}'
-            + '\nEvent: ${currentEvent + 1}/${events.length}'
+            = 'File: ${currentFile + 1}/${assets.length} ${assets[currentFile]}'
+            + '\nformat: ${file.format} div: ${file.division}'
+            + '\nTrack: ${currentTrack + 1}/${tracks.length} ${numErrors} Errors'
+            + '\nEvent: ${currentEvent + 1}/${events.length} ${numTrackErrors} Errors'
             + '\n${addTabs(eventStack)}';
     }
     
@@ -74,14 +117,14 @@ class PlayState extends flixel.FlxState
         {
             inline function has(str:String) return line.indexOf(str) != -1;
             
-            if (has(")") || has("]") || has("}"))
+            if (has(")") || has("}"))
                 tabs--;
             
             var t = tabs;
             while(t-- > 0)
                 lines[i] = '\t${lines[i]}';
             
-            if (has("(") || has("[")|| has("{"))
+            if (has("(") || has("{"))
                 tabs++;
         }
         return lines.join("\n");
@@ -96,86 +139,108 @@ class PlayState extends flixel.FlxState
         // final REPEAT = pressed.SHIFT ? 0.05 : 0.25;
         final REPEAT = 0.25;
         
-        if (pressed.UP != pressed.DOWN)
+        if (justPressed.ENTER)
         {
-            if (justPressed.UP)
-                uTime = REPEAT;
-            else if (pressed.UP)
-                uTime += elapsed;
-            
-            if (justPressed.DOWN)
-                dTime = REPEAT;
-            else if (pressed.DOWN)
-                dTime += elapsed;
-            
-            var delta = 0;
-            if (dTime >= REPEAT)
+            if (pressed.SHIFT)
             {
-                dTime -= REPEAT;
-                delta++;
+                currentFile--;
+                if (currentFile < 0)
+                    currentFile = assets.length - 1;
+            }
+            else
+            {
+                currentFile++;
+                if (currentFile >= assets.length)
+                    currentFile = 0;
             }
             
-            if (uTime >= REPEAT)
-            {
-                uTime -= REPEAT;
-                delta--;
-            }
-            
-            if (delta != 0)
-            {
-                final max = file.tracks.length;
-                currentTrack = (max + (currentTrack + delta)) % max;
-                currentEvent = 0;
-                onEventSelect();
-            }
+            currentTrack = 0;
+            currentEvent = 0;
+            onFileSelect();
         }
-        else
+        else if (file != null)
         {
-            uTime = 0;
-            dTime = 0;
-            if (pressed.LEFT != pressed.RIGHT)
+            if (pressed.UP != pressed.DOWN)
             {
-                if (justPressed.LEFT)
-                    lTime = REPEAT;
-                else if (pressed.LEFT)
-                    lTime += elapsed;
+                if (justPressed.UP)
+                    uTime = REPEAT;
+                else if (pressed.UP)
+                    uTime += elapsed;
                 
-                if (justPressed.RIGHT)
-                    rTime = REPEAT;
-                else if (pressed.RIGHT)
-                    rTime += elapsed;
+                if (justPressed.DOWN)
+                    dTime = REPEAT;
+                else if (pressed.DOWN)
+                    dTime += elapsed;
                 
                 var delta = 0;
-                if (lTime >= REPEAT)
+                if (dTime >= REPEAT)
                 {
-                    lTime -= REPEAT;
-                    delta--;
+                    dTime -= REPEAT;
+                    delta++;
                 }
                 
-                if (rTime >= REPEAT)
+                if (uTime >= REPEAT)
                 {
-                    rTime -= REPEAT;
-                    delta++;
+                    uTime -= REPEAT;
+                    delta--;
                 }
                 
                 if (delta != 0)
                 {
-                    final events = file.tracks[currentTrack].events;
-                    final max = events.length;
-                    if (pressed.SHIFT)
-                    {
-                        do currentEvent = (max + (currentEvent + delta)) % max
-                        while(currentEvent != 0 && events[currentEvent].data.match(Voice(NoteOn(_, _, _)) | Voice(NoteOff(_, _, _))));
-                    }
-                    else
-                        currentEvent = (max + (currentEvent + delta)) % max;
+                    final max = file.tracks.length;
+                    currentTrack = (max + (currentTrack + delta)) % max;
+                    currentEvent = 0;
                     onEventSelect();
                 }
             }
             else
             {
-                lTime = 0;
-                rTime = 0;
+                uTime = 0;
+                dTime = 0;
+                if (pressed.LEFT != pressed.RIGHT)
+                {
+                    if (justPressed.LEFT)
+                        lTime = REPEAT;
+                    else if (pressed.LEFT)
+                        lTime += elapsed;
+                    
+                    if (justPressed.RIGHT)
+                        rTime = REPEAT;
+                    else if (pressed.RIGHT)
+                        rTime += elapsed;
+                    
+                    var delta = 0;
+                    if (lTime >= REPEAT)
+                    {
+                        lTime -= REPEAT;
+                        delta--;
+                    }
+                    
+                    if (rTime >= REPEAT)
+                    {
+                        rTime -= REPEAT;
+                        delta++;
+                    }
+                    
+                    if (delta != 0)
+                    {
+                        final events = file.tracks[currentTrack].events;
+                        final max = events.length;
+                        if (pressed.SHIFT)
+                        {
+                            do currentEvent = (max + (currentEvent + delta)) % max
+                            while(currentEvent != 0 && events[currentEvent].data.match(Voice(NoteOn(_, _, _)) | Voice(NoteOff(_, _, _))));
+                        }
+                        else
+                            currentEvent = (max + (currentEvent + delta)) % max;
+                        onEventSelect();
+                    }
+                }
+                else
+                {
+                    lTime = 0;
+                    rTime = 0;
+                }
             }
         }
     }

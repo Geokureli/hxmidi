@@ -1,5 +1,6 @@
 package midi.utils;
 
+import haxe.Exception;
 import haxe.io.Bytes;
 import midi.File;
 import midi.Track;
@@ -11,26 +12,36 @@ import midi.data.Key;
 import midi.data.ManufacturerID;
 import midi.data.MetaEventByte;
 import midi.data.Pitch;
-import midi.data.SysExEventBytes;
+import midi.data.RunningStatus;
+import midi.data.SysExEventByte;
 import midi.data.Tempo;
 import midi.data.VoiceEventByte;
+import midi.errors.MetaEventSizeError;
+import midi.errors.RunningStatusError;
 import midi.events.Event;
 import midi.events.MetaEvent;
 import midi.events.SysExEvent;
 import midi.events.VoiceEvent;
 
+using StringTools;
+
 class Decoder
 {
-	public static var MIDI_FILE_HEADER_TAG:UInt = 0x4D546864; // MThd
-	public static var MIDI_FILE_HEADER_SIZE:UInt = 0x00000006;
-	public static var MIDI_TRACK_HEADER_TAG:UInt = 0x4D54726B; // MTrk
+	inline static var MIDI_FILE_HEADER_SIZE:UInt = 0x00000006;
 	
 	static public function decodeFile(bytes:Bytes):File
 	{
+		if (bytes.length < 4)
+			throw "Empty file";
+		
 		final data = new ByteReader(bytes);
-		final head = data.readInt();
-		if (head != cast(MIDI_FILE_HEADER_TAG))
-			throw 'Invalid MIDI header tag: expected 0x4D546864 (MThd) got $head';
+		
+		final head = data.readUtf(4);
+		if (head != "MThd")
+		{
+			final hex = [for (i in 0...4) head.charCodeAt(i).hex()].join("");
+			throw 'Invalid MIDI header tag: expected "MThd" got "$head" (0x$hex)';
+		}
 		
 		if (data.readInt() != cast(MIDI_FILE_HEADER_SIZE))
 			throw "Invalid MIDI header size: expected 0x00000006";
@@ -42,15 +53,18 @@ class Decoder
 		final tracks:Array<Track> = new Array<Track>();
 		
 		// decode tracks
-		for (i in 0...numTracks) {
-			
-			final trackHeader = data.readInt();
+		for (i in 0...numTracks)
+		{
+			final head = data.readUtf(4);
 			
 			// last byte might be a null byte
-			if (data.bytesAvailable == 0)	break;
+			if (data.bytesAvailable == 0)
+				break;
 			
-			if (trackHeader != cast(MIDI_TRACK_HEADER_TAG)) {
-				throw 'Invalid MIDI track header tag at track $i: expected 0x4D54726B (MTrk) got 0x${StringTools.hex(trackHeader)}';
+			if (head != "MTrk")
+			{
+				final hex = [for (i in 0...4) head.charCodeAt(i).hex()].join("");
+				throw 'Invalid MIDI track header tag: expected "MTrk" got "$head" (0x$hex)';
 			}
 			
 			final trackSize = data.readInt();
@@ -66,17 +80,48 @@ class Decoder
 		final events = new Array<Event>();
 		
 		var trackTime = 0;
-		var prev:UInt = 0;
+		var runningStatus:RunningStatus = None;
 		while (data.position < data.length)
 		{
 			final eventDelta = data.readVariableLengthUInt();
-			
 			trackTime += eventDelta;
 			
-			if (VoiceEventByte.isValid(data[data.position]))
-				prev = data[data.position];
+			// do not consume status
+			final status = data[data.position];
+			final eventData = if (VoiceEventByte.isValid(status))
+			{
+				runningStatus = switch new VoiceEventByte(status)
+				{
+					case SYSTEM:
+						switch runningStatus
+						{
+							case None: None;
+							case Cleared(_): runningStatus;
+							case Prev(prevStatus): Cleared(prevStatus, status);
+						}
+					default:
+						Prev(status);
+				}
+				data.readEventData(true);
+			}
+			else
+			{
+				switch runningStatus
+				{
+					case None:
+						Error(new RunningStatusError(status, None));
+					case Cleared(prevStatus, systemStatus):
+						// add error
+						events.push({ time: trackTime, data: Error(new RunningStatusError(prevStatus, Cleared(status, systemStatus))) });
+						// prevent the error on future events
+						runningStatus = Prev(prevStatus);
+						// then add actual event
+						data.readEventData(true, prevStatus);
+					case Prev(prevStatus):
+						data.readEventData(true, prevStatus);
+				}
+			}
 			
-			final eventData = data.readEventData(true, prev);
 			events.push({ time: trackTime, data: eventData });
 		}
 		
@@ -97,65 +142,94 @@ abstract TrackBytes(ByteReader) from ByteReader
 		return this.get(position);
 	}
 	
+	inline public function read() return this.read();
+	inline public function readInt14() return this.readInt14();
+	inline public function readUInt14() return this.readUInt14();
+	inline public function readInt16() return this.readInt16();
+	inline public function readUInt16() return this.readUInt16();
+	inline public function readInt24() return this.readInt24();
+	inline public function readUInt24() return this.readUInt24();
+	inline public function readBytes(len) return this.readBytes(len);
+	inline public function readVariableLengthUInt() return this.readVariableLengthUInt();
+	inline public function readUtf(len, ?enc) return this.readUtf(len, enc);
+	
 	inline public function readPitch():Pitch
 	{
-		return new Pitch(this.read());
+		return new Pitch(read());
 	}
 	
 	inline public function readController():ControllerID
 	{
-		return new ControllerID(this.read());
+		return new ControllerID(read());
 	}
 	
 	inline public function readTempo():Tempo
 	{
-		return new Tempo(this.readUInt24());
+		return new Tempo(readUInt24());
 	}
 	
 	inline public function readKey():Key
 	{
-		return new Key(this.read(), this.read());
+		return new Key(read(), read());
 	}
 	
-	public function readEventData(inFile:Bool = false, ?previousStatusByte:UInt):EventData
+	public function readEventData(inFile:Bool = false, ?runningStatus:Byte):EventData
 	{
-		var byte = this.read();
+		final oldByte = read();
+		var statusByte = oldByte;
 		
 		// for midi running status: see http://everything2.com/user/arfarf/writeups/MIDI+running+status
-		if (inFile && VoiceEventByte.isValid(byte) == false)
+		if (inFile && runningStatus != null)
 		{
 			this.position--;
-			if (previousStatusByte == null)
-				throw "previousStatusByte is null";
-			byte = previousStatusByte;
+			statusByte = runningStatus;
 		}
 		
 		// MIDI Realtime messages can appear ANYWHERE, even
 		// between the two data bytes of a Voice message.
 		// TODO: set up handling of real time messages
 		
-		final type = new VoiceEventByte(byte);
-		return switch type
+		try
 		{
-			case NOTE_OFF        : Voice(NoteOff        (byte.lsb, readPitch(), this.read()));
-			case NOTE_ON         : Voice(NoteOn         (byte.lsb, readPitch(), this.read()));
-			case KEY_PRESSURE    : Voice(KeyPressure    (byte.lsb, readPitch(), this.read()));
-			case CONTROL_CHANGE  : Voice(ControlChange  (byte.lsb, readController(), this.read()));
-			case PITCH_BEND      : Voice(PitchBend      (byte.lsb, this.readInt16()));
-			case PROGRAM_CHANGE  : Voice(ProgramChange  (byte.lsb, this.read()));
-			case CHANNEL_PRESSURE: Voice(ChannelPressure(byte.lsb, this.read()));
-			case SYSTEM          : readMidiSystemEvent(new SysExEventBytes(byte.lsb), inFile);
+			final type = new VoiceEventByte(statusByte);
+			return switch type
+			{
+				case NOTE_OFF        : Voice(NoteOff        (statusByte.lsb, readPitch(), read()));
+				case NOTE_ON         : Voice(NoteOn         (statusByte.lsb, readPitch(), read()));
+				case KEY_PRESSURE    : Voice(KeyPressure    (statusByte.lsb, readPitch(), read()));
+				case CONTROL_CHANGE  : Voice(ControlChange  (statusByte.lsb, readController(), read()));
+				case PITCH_BEND      : Voice(PitchBend      (statusByte.lsb, readInt16()));
+				case PROGRAM_CHANGE  : Voice(ProgramChange  (statusByte.lsb, read()));
+				case CHANNEL_PRESSURE: Voice(ChannelPressure(statusByte.lsb, read()));
+				case SYSTEM          : readMidiSystemEvent(new SysExEventByte(statusByte.lsb), inFile);
+			}
+		}
+		catch(e:VoiceEventByteError)
+		{
+			return Error(new VoiceEventByteError(oldByte, runningStatus));
+		}
+		catch (e:MetaEventByteError)
+		{
+			return Error(new MetaEventByteError(oldByte, runningStatus));
+		}
+		catch (e:SysExEventByteError)
+		{
+			return Error(new SysExEventByteError(oldByte, runningStatus));
+		}
+		catch (e)
+		{
+			return Error(e);
 		}
 	}
 	
-	function readMidiSystemEvent(type:SysExEventBytes, inFile = false):EventData
+	function readMidiSystemEvent(type:SysExEventByte, inFile = false):EventData
 	{
 		return switch type
 		{
 			case SYS_EX_START  : SysEx(readSysExStartEvent());
-			case MIDI_TIME_CODE: SysEx(MidiTimeCode);
-			case SONG_POSITION : SysEx(SongPosition(this.read(), this.read()));
-			case SONG_SELECT   : SysEx(SongSelect(this.read()));
+			case MIDI_TIME_CODE: SysEx(MidiTimeCode(read()));
+			case SONG_POSITION : SysEx(SongPosition(readUInt14()));
+			case SONG_SELECT   : SysEx(SongSelect(read()));
 			case TUNE_REQUEST  : SysEx(TuneRequest);
 			case SYS_EX_END    : SysEx(SysExEnd);
 			case TIMING_CLOCK  : SysEx(TimingClock);
@@ -170,25 +244,25 @@ abstract TrackBytes(ByteReader) from ByteReader
 	
 	function readSysExStartEvent():SysExEvent
 	{
-		final len:UInt = this.readVariableLengthUInt();
+		final len:UInt = readVariableLengthUInt();
 		
 		// read all but the last 0xF7 into the data bytes for this SysEx
 		// final bytes = readBytes(len - 1);
-		final result = switch this.read()
+		final result = switch read()
 		{
 			case byte if (0x7E == byte || 0x7F == byte):
-				final channel = switch this.read()
+				final channel = switch read()
 				{
 					case 0x7F: All;
 					case channel: Id(channel);
 				}
-				Universal(0x7F == byte, channel, this.readBytes(len - 3).bytes);
+				Universal(0x7F == byte, channel, readBytes(len - 3).bytes);
 			case byte:
-				Manufacturer(new ManufacturerID(byte), this.readBytes(len - 2).bytes);
+				Manufacturer(new ManufacturerID(byte), readBytes(len - 2).bytes);
 		}
 		
 		// gobble the trailing 0xF7
-		final trailing = this.read();
+		final trailing = read();
 		if (trailing != 0xF7)
 			throw 'SysEx messages must be terminated by 0xF7, found: 0x$trailing';
 		
@@ -198,27 +272,27 @@ abstract TrackBytes(ByteReader) from ByteReader
 	function readMetaEvent():MetaEvent
 	{
 		// Every event has a length byte, even END_OF_TRACK
-		return switch [new MetaEventByte(this.read()), this.readVariableLengthUInt()]
+		return switch [new MetaEventByte(read()), readVariableLengthUInt()]
 		{
-			case [SEQUENCE_NUM      , 2  ]: SequenceNumber   (this.readInt16());
-			case [TEXT              , len]: Text             (this.readUtf(len));
-			case [COPYRIGHT         , len]: Copyright        (this.readUtf(len));
-			case [TRACK_NAME        , len]: TrackName        (this.readUtf(len));
-			case [INSTRUMENT_NAME   , len]: InstrumentName   (this.readUtf(len));
-			case [LYRIC             , len]: Lyric            (this.readUtf(len));
-			case [MARKER            , len]: Marker           (this.readUtf(len));
-			case [CUE_POINT         , len]: CuePoint         (this.readUtf(len));
-			case [CHANNEL_PREFIX    , 1  ]: ChannelPrefix    (this.read());
-			case [MIDI_PORT         , 1  ]: MidiPort         (this.read());
+			case [SEQUENCE_NUM      , 2  ]: SequenceNumber   (readInt16());
+			case [TEXT              , len]: Text             (readUtf(len));
+			case [COPYRIGHT         , len]: Copyright        (readUtf(len));
+			case [TRACK_NAME        , len]: TrackName        (readUtf(len));
+			case [INSTRUMENT_NAME   , len]: InstrumentName   (readUtf(len));
+			case [LYRIC             , len]: Lyric            (readUtf(len));
+			case [MARKER            , len]: Marker           (readUtf(len));
+			case [CUE_POINT         , len]: CuePoint         (readUtf(len));
+			case [CHANNEL_PREFIX    , 1  ]: ChannelPrefix    (read());
+			case [MIDI_PORT         , 1  ]: MidiPort         (read());
 			case [END_OF_TRACK      , 0  ]: EndOfTrack       ;
 			case [SET_TEMPO         , 3  ]: SetTempo         (readTempo());
-			case [SMPTE_OFFSET      , 5  ]: SmpteOffset      (this.read(), this.read(), this.read(), this.read(), this.read());
+			case [SMPTE_OFFSET      , 5  ]: SmpteOffset      (read(), read(), read(), read(), read());
 			case [KEY_SIGNATURE     , 2  ]: KeySignature     (readKey());
-			case [TIME_SIGNATURE    , 4  ]: TimeSignature    (this.read(), 1 << this.read(), this.read(), this.read());
-			case [SEQUENCER_SPECIFIC, 2  ]: SequencerSpecific(this.read(), this.read());
-			case [SEQUENCER_SPECIFIC, 4  ]: SequencerSpecific(this.readInt24(), this.read());
+			case [TIME_SIGNATURE    , 4  ]: TimeSignature    (read(), 1 << read(), read(), read());
+			case [SEQUENCER_SPECIFIC, 2  ]: SequencerSpecific(read(), read());
+			case [SEQUENCER_SPECIFIC, 4  ]: SequencerSpecific(readInt24(), read());
 			case [type, length]:
-				throw 'Unexpected $type length: $length';
+				throw new MetaEventSizeError(type, length, readBytes(length).bytes);
 		}
 	}
 }

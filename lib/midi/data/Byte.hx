@@ -20,6 +20,6 @@ abstract Byte(UInt) from UInt to UInt from Int to Int
 	
 	inline public function toString()
 	{
-		return StringTools.hex(this);
+		return '0x${StringTools.hex(this)}';
 	}
 }
