@@ -16,8 +16,7 @@ import midi.data.RunningStatus;
 import midi.data.SysExEventByte;
 import midi.data.Tempo;
 import midi.data.VoiceEventByte;
-import midi.errors.MetaEventSizeError;
-import midi.errors.RunningStatusError;
+import midi.events.ErrorEvent;
 import midi.events.Event;
 import midi.events.MetaEvent;
 import midi.events.SysExEvent;
@@ -87,6 +86,7 @@ class Decoder
 			trackTime += eventDelta;
 			
 			// do not consume status
+			final startPos = data.position;
 			final status = data[data.position];
 			final eventData = if (VoiceEventByte.isValid(status))
 			{
@@ -96,8 +96,8 @@ class Decoder
 						switch runningStatus
 						{
 							case None: None;
-							case Cleared(_): runningStatus;
 							case Prev(prevStatus): Cleared(prevStatus, status);
+							case Cleared(_): runningStatus;
 						}
 					default:
 						Prev(status);
@@ -109,10 +109,11 @@ class Decoder
 				switch runningStatus
 				{
 					case None:
-						Error(new RunningStatusError(status, None));
+						Error(new ErrorEvent(ExpectedStatusByte, null, data.bytes.sub(startPos, data.position)));
 					case Cleared(prevStatus, systemStatus):
 						// add error
-						events.push({ time: trackTime, data: Error(new RunningStatusError(prevStatus, Cleared(status, systemStatus))) });
+						final error = Error(new ErrorEvent(ExpectedStatusByte, prevStatus, data.bytes.sub(startPos, data.position - startPos)));
+						events.push({ time: trackTime, data: error });
 						// prevent the error on future events
 						runningStatus = Prev(prevStatus);
 						// then add actual event
@@ -175,6 +176,7 @@ abstract TrackBytes(ByteReader) from ByteReader
 	
 	public function readEventData(inFile:Bool = false, ?runningStatus:Byte):EventData
 	{
+		final startPos = this.position;
 		final oldByte = read();
 		var statusByte = oldByte;
 		
@@ -204,21 +206,18 @@ abstract TrackBytes(ByteReader) from ByteReader
 				case SYSTEM          : readMidiSystemEvent(new SysExEventByte(statusByte.lsb), inFile);
 			}
 		}
-		catch(e:VoiceEventByteError)
+		catch (e:ErrorEvent)
 		{
-			return Error(new VoiceEventByteError(oldByte, runningStatus));
+			return Error(e);
 		}
-		catch (e:MetaEventByteError)
+		catch (e:ErrorEventData)
 		{
-			return Error(new MetaEventByteError(oldByte, runningStatus));
-		}
-		catch (e:SysExEventByteError)
-		{
-			return Error(new SysExEventByteError(oldByte, runningStatus));
+			return Error({ data: e, runningStatus: runningStatus, bytes: this.rangeClamped(startPos) });
 		}
 		catch (e)
 		{
-			return Error(e);
+			this.clamp();
+			return Error({ data: Unhandled(e), runningStatus: runningStatus, bytes: this.rangeClamped(startPos) });
 		}
 	}
 	
@@ -292,7 +291,7 @@ abstract TrackBytes(ByteReader) from ByteReader
 			case [SEQUENCER_SPECIFIC, 2  ]: SequencerSpecific(read(), read());
 			case [SEQUENCER_SPECIFIC, 4  ]: SequencerSpecific(readInt24(), read());
 			case [type, length]:
-				throw new MetaEventSizeError(type, length, readBytes(length).bytes);
+				throw ErrorEventData.InvalidMetaEventData(type, length, readBytes(length).bytes);
 		}
 	}
 }

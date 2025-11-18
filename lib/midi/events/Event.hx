@@ -1,8 +1,8 @@
 package midi.events;
 
-import haxe.Exception;
 import haxe.io.Bytes;
 import midi.data.Byte;
+import midi.events.ErrorEvent;
 
 using StringTools;
 
@@ -11,7 +11,7 @@ enum EventData
 	Voice(event:VoiceEvent);
 	SysEx(event:SysExEvent);
 	Meta(event:MetaEvent);
-	Error(e:Exception);
+	Error(event:ErrorEvent);
 }
 
 @:structInit
@@ -111,8 +111,8 @@ class Event
 			case Meta(SequencerSpecific(id, data)):
 				'Meta.SequencerSpecific($id, $data)';
 			
-			case Error(e):
-				'Error(${e.message})';
+			case Error(errorEvent):
+				errorEvent.message;
 		}
 	}
 }

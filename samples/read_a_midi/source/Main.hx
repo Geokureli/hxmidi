@@ -95,8 +95,9 @@ class PlayState extends flixel.FlxState
             .split("(").join("\n(\n")
             .split(")").join("\n)")
             .split("\n(\n)").join("()")
-            // .split("{ ").join("\n{\n")
-            // .split(" }").join("\n}")
+            .split("{ ").join("\n{\n")
+            .split(" }").join("\n}")
+            .split(",").join("\n,")
             .split("\n");
         
         final numErrors = Lambda.fold(tracks, (t, sum)->return sum + Lambda.count(t.events, (e)->e.data.match(Error(_))), 0);
@@ -230,6 +231,11 @@ class PlayState extends flixel.FlxState
                         {
                             do currentEvent = (max + (currentEvent + delta)) % max
                             while(currentEvent != 0 && events[currentEvent].data.match(Voice(NoteOn(_, _, _)) | Voice(NoteOff(_, _, _))));
+                        }
+                        else if (pressed.ALT)
+                        {
+                            do currentEvent = (max + (currentEvent + delta)) % max
+                            while(currentEvent != 0 && false == events[currentEvent].data.match(Error(_)));
                         }
                         else
                             currentEvent = (max + (currentEvent + delta)) % max;

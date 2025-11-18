@@ -1,7 +1,8 @@
 package midi.data;
 
 import haxe.io.Bytes;
-import midi.errors.EofError;
+import js.html.ErrorEvent;
+import midi.events.ErrorEvent;
 
 @:forward
 abstract ByteReader(ByteReaderBase) from ByteReaderBase
@@ -27,10 +28,36 @@ abstract ByteReader(ByteReaderBase) from ByteReaderBase
 		this = new ByteReaderBase(bytes);
 	}
 	
+	inline public function clamp()
+	{
+		position = getClamped(position);
+	}
+	
+	public function getClamped(position:UInt)
+	{
+		if (position < 0)
+			position = 0;
+		
+		if (position >= length)
+			position = length - 1;
+		
+		return position;
+	}
+	
+	public function rangeClamped(start:UInt, ?end:UInt)
+	{
+		return range(getClamped(start), getClamped(end ?? position));
+	}
+	
+	inline public function range(start:UInt, ?end:UInt)
+	{
+		return bytes.sub(start, (end ?? position) - start);
+	}
+	
 	inline function assertHas(position:UInt, len:UInt)
 	{
 		if (position + len > bytes.length)
-			throw new EofError(position, position + len, bytes.length);
+			throw ErrorEventData.EndOfFile(position, position + len, bytes.length);
 	}
 	
 	@:arrayAccess inline public function get(position:UInt):Byte
@@ -128,7 +155,7 @@ abstract ByteReader(ByteReaderBase) from ByteReaderBase
 				return result;
 		}
 		
-		throw new EofError(oldPos, position, bytes.length);
+		throw ErrorEventData.EndOfFile(oldPos, position, bytes.length);
 	}
 	
 	inline public function toHex()

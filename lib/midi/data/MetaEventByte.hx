@@ -1,6 +1,6 @@
 package midi.data;
 
-import midi.errors.InvalidByteError;
+import midi.events.ErrorEvent;
 
 enum abstract MetaEventByte(Byte)
 {
@@ -54,7 +54,7 @@ enum abstract MetaEventByte(Byte)
 				| TIME_SIGNATURE
 				| SEQUENCER_SPECIFIC:
 			default:
-				throw new MetaEventByteError(this);
+				throw ErrorEventData.InvalidMetaEvent(this);
 		}
 	}
 	
@@ -81,13 +81,5 @@ enum abstract MetaEventByte(Byte)
 			case TIME_SIGNATURE    : "TIME_SIGNATURE";
 			case SEQUENCER_SPECIFIC: "SEQUENCER_SPECIFIC";
 		}
-	}
-}
-
-class MetaEventByteError extends midi.errors.InvalidByteError
-{
-	public function new (byte, ?runningStatus)
-	{
-		super(byte, "MetaEventByte", runningStatus);
 	}
 }

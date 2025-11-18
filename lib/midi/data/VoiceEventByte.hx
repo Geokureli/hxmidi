@@ -1,5 +1,7 @@
 package midi.data;
 
+import midi.events.ErrorEvent;
+
 enum abstract VoiceEventByte(Byte)
 {
 	var NOTE_OFF         = 0x80;
@@ -21,7 +23,7 @@ enum abstract VoiceEventByte(Byte)
 	inline function validate()
 	{
 		if (isValid(this) == false)
-			throw new VoiceEventByteError(this);
+			throw ErrorEventData.InvalidVoiceEvent(this);
 	}
 	
 	public function toString()
@@ -58,13 +60,5 @@ enum abstract VoiceEventByte(Byte)
 				| SYSTEM: true;
 			default: false;
 		}
-	}
-}
-
-class VoiceEventByteError extends midi.errors.InvalidByteError
-{
-	public function new (byte:Byte, ?runningStatus:Byte)
-	{
-		super(byte, "VoiceEventByte", runningStatus);
 	}
 }

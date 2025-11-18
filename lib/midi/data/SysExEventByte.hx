@@ -1,5 +1,7 @@
 package midi.data;
 
+import midi.events.ErrorEvent;
+
 enum abstract SysExEventByte(Byte) {
 	
 	var SYS_EX_START   = 0x0;
@@ -39,7 +41,7 @@ enum abstract SysExEventByte(Byte) {
 				| ACTIVE_SENSING
 				| SYSTEM_RESET:
 			default:
-				throw 'Invalid system exclusive event: $this';
+				throw ErrorEventData.InvalidSysExEvent(this);
 		}
 	}
 	
@@ -60,13 +62,5 @@ enum abstract SysExEventByte(Byte) {
 			case ACTIVE_SENSING: "ACTIVE_SENSING";
 			case SYSTEM_RESET  : "SYSTEM_RESET";
 		}
-	}
-}
-
-class SysExEventByteError extends midi.errors.InvalidByteError
-{
-	public function new (byte, ?runningStatus)
-	{
-		super(byte, "SysExEventByte", runningStatus);
 	}
 }
